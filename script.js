@@ -1,130 +1,164 @@
-// ================= LOAD DATA =================
+/* ================================
+   Asset Tracking System - script.js
+   ================================ */
+
+
+/* ================================
+   Global State
+   ================================ */
 
 let assets = JSON.parse(localStorage.getItem("assets")) || [];
 
 
-// ================= SELECT ELEMENTS =================
+/* ================================
+   DOM Elements
+   ================================ */
 
-const form = document.getElementById("assetForm");
+const assetForm = document.getElementById("assetForm");
 const assetTable = document.getElementById("assetTable");
 
-const assetIndex = document.getElementById("assetIndex");
-
-const nameInput = document.getElementById("name");
-const categoryInput = document.getElementById("category");
-const statusInput = document.getElementById("status");
-const assignedInput = document.getElementById("assigned");
-const lastInput = document.getElementById("last");
-const nextInput = document.getElementById("next");
-const activityInput = document.getElementById("activity");
-const technicianInput = document.getElementById("technician");
-
-const search = document.getElementById("search");
+const searchInput = document.getElementById("searchInput");
 const categoryFilter = document.getElementById("categoryFilter");
 const statusFilter = document.getElementById("statusFilter");
 
-const sidebar = document.getElementById("sidebar");
-const menuBtn = document.getElementById("menuBtn");
+const modalElement = document.getElementById("assetModal");
 
 
-// ================= SIDEBAR =================
-
-menuBtn.onclick = () => {
-  sidebar.classList.toggle("hide");
-};
-
-
-// ================= STORAGE =================
+/* ================================
+   Utility Functions
+   ================================ */
 
 function saveAssets() {
   localStorage.setItem("assets", JSON.stringify(assets));
 }
 
 
-// ================= ID =================
-
 function generateID() {
   return "AST-" + Date.now();
 }
 
 
-// ================= DASHBOARD =================
-
-function updateDashboard() {
-
-  document.getElementById("totalAssets").innerText =
-    assets.length;
-
-  document.getElementById("inRepair").innerText =
-    assets.filter(a => a.status === "In-Repair").length;
-
-  document.getElementById("atRisk").innerText =
-    assets.filter(a =>
-      new Date(a.next) <= new Date()
-    ).length;
+function formatDate(date) {
+  return new Date(date).toISOString().split("T")[0];
 }
 
 
-// ================= SERVICE BADGE =================
+/* ================================
+   Dashboard
+   ================================ */
 
-function getBadge(date) {
+function updateDashboard() {
 
-  let due = new Date(date);
-  let today = new Date();
+  // Total
+  document.getElementById("totalAssets").innerText =
+    assets.length;
+
+  // In Repair
+  const active = assets.filter(a =>
+    a.status === "In-Repair"
+  ).length;
+
+  document.getElementById("activeMaintenance").innerText =
+    active;
+
+  // At Risk
+  const today = new Date();
+
+  const atRisk = assets.filter(a =>
+    new Date(a.nextMaintenance) <= today
+  ).length;
+
+  document.getElementById("atRisk").innerText = atRisk;
+}
+
+
+/* ================================
+   Maintenance Badge
+   ================================ */
+
+function getServiceBadge(date) {
+
+  const today = new Date();
+  const due = new Date(date);
 
   if (due <= today) {
     return `<span class="badge bg-danger">Due</span>`;
   }
 
-  let days = (due - today) / 86400000;
+  const diff =
+    (due - today) / (1000 * 60 * 60 * 24);
 
-  if (days <= 7) {
-    return `<span class="badge bg-warning">Soon</span>`;
+  if (diff <= 7) {
+    return `<span class="badge bg-warning text-dark">Soon</span>`;
   }
 
   return `<span class="badge bg-success">OK</span>`;
 }
 
 
-// ================= RENDER TABLE =================
+/* ================================
+   Render Table
+   ================================ */
 
-function render(data = assets) {
+function renderAssets(data = assets) {
 
   assetTable.innerHTML = "";
 
+  if (data.length === 0) {
+
+    assetTable.innerHTML = `
+      <tr>
+        <td colspan="6" class="text-center text-muted">
+          No assets found
+        </td>
+      </tr>
+    `;
+
+    updateDashboard();
+    return;
+  }
+
+
   data.forEach((asset, index) => {
 
-    let row = document.createElement("tr");
+    const row = document.createElement("tr");
 
     row.innerHTML = `
 
       <td>${asset.id}</td>
+
       <td>${asset.name}</td>
+
       <td>${asset.category}</td>
-      <td>${asset.status}</td>
-
-      <td>${asset.assigned || "None"}</td>
 
       <td>
-        ${asset.next}
-        ${getBadge(asset.next)}
+        <span class="badge bg-secondary">
+          ${asset.status}
+        </span>
       </td>
 
-      <td>${asset.logs.length}</td>
+      <td>
+        ${asset.nextMaintenance}
+        <br>
+        ${getServiceBadge(asset.nextMaintenance)}
+      </td>
 
       <td>
 
-        <button class="btn btn-sm btn-warning me-1"
+        <button
+          class="btn btn-sm btn-warning me-1"
           onclick="editAsset(${index})">
-          ✏️
+          Edit
         </button>
 
-        <button class="btn btn-sm btn-danger"
+        <button
+          class="btn btn-sm btn-danger"
           onclick="deleteAsset(${index})">
-          🗑
+          Delete
         </button>
 
       </td>
+
     `;
 
     assetTable.appendChild(row);
@@ -134,54 +168,67 @@ function render(data = assets) {
 }
 
 
-// ================= ADD / UPDATE =================
+/* ================================
+   Add / Update Asset
+   ================================ */
 
-form.addEventListener("submit", function (e) {
+assetForm.addEventListener("submit", function (e) {
 
   e.preventDefault();
 
-  let index = assetIndex.value;
+
+  // Get Inputs
+  const indexInput =
+    document.getElementById("assetIndex");
+
+  const nameInput =
+    document.getElementById("name");
+
+  const categoryInput =
+    document.getElementById("category");
+
+  const statusInput =
+    document.getElementById("status");
+
+  const lastInput =
+    document.getElementById("lastMaintained");
+
+  const nextInput =
+    document.getElementById("nextMaintenance");
 
 
-  // Create Maintenance Log (Optional)
-  let log = null;
-
-  if (activityInput.value.trim() !== "") {
-
-    log = {
-      date: new Date().toISOString().split("T")[0],
-      activity: activityInput.value,
-      technician: technicianInput.value
-    };
+  // Validate
+  if (
+    !nameInput.value ||
+    !lastInput.value ||
+    !nextInput.value
+  ) {
+    alert("Please fill all required fields");
+    return;
   }
 
 
-  // Build Asset Object
-  let asset = {
+  const index = indexInput.value;
 
-    id: index === "" ? generateID() : assets[index].id,
 
-    name: nameInput.value,
+  const asset = {
+
+    id: index === ""
+      ? generateID()
+      : assets[index].id,
+
+    name: nameInput.value.trim(),
+
     category: categoryInput.value,
+
     status: statusInput.value,
 
-    assigned: assignedInput.value,
+    lastMaintained: formatDate(lastInput.value),
 
-    last: lastInput.value,
-    next: nextInput.value,
-
-    logs:
-      index && assets[index].logs
-        ? assets[index].logs
-        : []
+    nextMaintenance: formatDate(nextInput.value)
   };
 
 
-  // Add Log if Exists
-  if (log) asset.logs.push(log);
-
-
-  // Add or Update
   if (index === "") {
 
     assets.push(asset);
@@ -192,50 +239,57 @@ form.addEventListener("submit", function (e) {
   }
 
 
-  // Save + Refresh
   saveAssets();
-  render();
+  renderAssets();
 
 
   // Reset
-  form.reset();
-  assetIndex.value = "";
+  assetForm.reset();
+  indexInput.value = "";
 
 
   // Close Modal
-  bootstrap.Modal
-    .getInstance(document.getElementById("assetModal"))
-    .hide();
+  const modal =
+    bootstrap.Modal.getInstance(modalElement);
+
+  if (modal) modal.hide();
+
 });
 
 
-// ================= EDIT =================
+/* ================================
+   Edit Asset
+   ================================ */
 
 function editAsset(index) {
 
-  let asset = assets[index];
+  const asset = assets[index];
 
-  assetIndex.value = index;
+  document.getElementById("assetIndex").value = index;
 
-  nameInput.value = asset.name;
-  categoryInput.value = asset.category;
-  statusInput.value = asset.status;
+  document.getElementById("name").value =
+    asset.name;
 
-  assignedInput.value = asset.assigned;
+  document.getElementById("category").value =
+    asset.category;
 
-  lastInput.value = asset.last;
-  nextInput.value = asset.next;
+  document.getElementById("status").value =
+    asset.status;
 
-  activityInput.value = "";
-  technicianInput.value = "";
+  document.getElementById("lastMaintained").value =
+    asset.lastMaintained;
 
-  new bootstrap.Modal(
-    document.getElementById("assetModal")
-  ).show();
+  document.getElementById("nextMaintenance").value =
+    asset.nextMaintenance;
+
+
+  new bootstrap.Modal(modalElement).show();
 }
 
 
-// ================= DELETE =================
+/* ================================
+   Delete Asset
+   ================================ */
 
 function deleteAsset(index) {
 
@@ -244,71 +298,69 @@ function deleteAsset(index) {
   assets.splice(index, 1);
 
   saveAssets();
-  render();
+  renderAssets();
 }
 
 
-// ================= FILTER =================
+/* ================================
+   Filter & Search
+   ================================ */
 
 function filterAssets() {
 
-  let s = search.value.toLowerCase();
-  let c = categoryFilter.value;
-  let st = statusFilter.value;
+  const search =
+    searchInput.value.toLowerCase();
 
-  let filtered = assets.filter(a => {
+  const category =
+    categoryFilter.value;
+
+  const status =
+    statusFilter.value;
+
+
+  const filtered = assets.filter(a => {
+
+    const matchSearch =
+      a.name.toLowerCase().includes(search) ||
+      a.id.toLowerCase().includes(search);
+
+    const matchCategory =
+      category === "" ||
+      a.category === category;
+
+    const matchStatus =
+      status === "" ||
+      a.status === status;
 
     return (
-
-      (a.name.toLowerCase().includes(s) ||
-        a.id.toLowerCase().includes(s)) &&
-
-      (c === "" || a.category === c) &&
-
-      (st === "" || a.status === st)
-
+      matchSearch &&
+      matchCategory &&
+      matchStatus
     );
   });
 
-  render(filtered);
+
+  renderAssets(filtered);
 }
 
 
-// ================= REPORT =================
+/* ================================
+   Event Listeners
+   ================================ */
 
-function generateReport() {
+searchInput.addEventListener("input", filterAssets);
 
-  let csv =
-    "ID,Name,Category,Status,Assigned,Next Service,Logs\n";
-
-  assets.forEach(a => {
-
-    csv +=
-      `${a.id},${a.name},${a.category},${a.status},` +
-      `${a.assigned},${a.next},${a.logs.length}\n`;
-  });
-
-
-  let blob = new Blob([csv], {
-    type: "text/csv"
-  });
-
-  let link = document.createElement("a");
-
-  link.href = URL.createObjectURL(blob);
-  link.download = "asset-report.csv";
-
-  link.click();
-}
-
-
-// ================= EVENTS =================
-
-search.addEventListener("input", filterAssets);
 categoryFilter.addEventListener("change", filterAssets);
+
 statusFilter.addEventListener("change", filterAssets);
 
 
-// ================= INIT =================
+/* ================================
+   Initialize App
+   ================================ */
 
-render();
+document.addEventListener("DOMContentLoaded", function () {
+
+  renderAssets();
+
+});
